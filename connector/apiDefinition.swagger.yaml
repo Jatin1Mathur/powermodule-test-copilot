@@ -1,0 +1,314 @@
+# Power Platform custom connector for the Power-Module Test Data API.
+# Custom connectors import OpenAPI 2.0 (Swagger), while FastAPI generates 3.x,
+# so this file is maintained by hand. tests/test_connector.py checks that every
+# operationId here exists in the FastAPI app, so the two cannot drift apart.
+#
+# Before importing: replace YOUR-FUNCTION-APP with your Azure Function App name.
+swagger: "2.0"
+info:
+  title: Power-Module Test Data
+  description: >-
+    Cleans and validates end-of-line test files of SiC MOSFET and IGBT power
+    modules, judges parts against spec limits, computes lot yield and Cpk, and
+    detects process drift between lots.
+  version: "1.0.0"
+host: YOUR-FUNCTION-APP.azurewebsites.net
+basePath: /
+schemes:
+  - https
+consumes:
+  - application/json
+produces:
+  - application/json
+securityDefinitions:
+  function_key:
+    type: apiKey
+    in: header
+    name: x-functions-key
+security:
+  - function_key: []
+
+paths:
+  /validate:
+    post:
+      operationId: ValidateTestFile
+      summary: Validate a test file
+      description: >-
+        Cleans, validates and evaluates one end-of-line test CSV. Returns
+        cleansing actions, lot yield, worst Cpk, drift and alert lines.
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            required: [file_name, content_base64]
+            properties:
+              file_name:
+                type: string
+                description: Original file name, e.g. EOL_S07.csv
+              content_base64:
+                type: string
+                description: File content, base64-encoded
+      responses:
+        "200":
+          description: Validation report
+          schema:
+            $ref: "#/definitions/ValidationReport"
+
+  /lots:
+    get:
+      operationId: ListLots
+      summary: List lots
+      description: >-
+        Lists all production lots with yield, worst Cpk, drifted parameters and
+        status (OK, WARNING, ALERT). Use to answer which lots have problems,
+        the yield of a lot, or which lot is worst.
+      parameters:
+        - name: product
+          in: query
+          type: string
+          required: false
+          enum: [SIC-HB-1200, IGBT-HB-1200]
+          description: Filter by product
+        - name: status
+          in: query
+          type: string
+          required: false
+          enum: [OK, WARNING, ALERT]
+          description: Filter by lot status
+      responses:
+        "200":
+          description: Lots
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/LotSummary"
+
+  /lots/{lot_id}:
+    get:
+      operationId: GetLot
+      summary: Get lot details
+      description: >-
+        Statistics and Cpk for every parameter of one lot, plus the serial
+        numbers of failed modules and why they failed.
+      parameters:
+        - name: lot_id
+          in: path
+          type: string
+          required: true
+          description: Lot ID, e.g. S07 or I05
+      responses:
+        "200":
+          description: Lot detail
+          schema:
+            $ref: "#/definitions/LotDetail"
+        "404":
+          description: Lot not found
+
+  /lots/{lot_id}/summary:
+    get:
+      operationId: SummarizeLot
+      summary: Explain a lot
+      description: >-
+        Plain-language explanation of one lot written by Azure OpenAI: status,
+        what is abnormal with numbers, likely causes as hypotheses and a next
+        check. Use when the user asks why a lot is flagged or what to do.
+      parameters:
+        - name: lot_id
+          in: path
+          type: string
+          required: true
+          description: Lot ID, e.g. S07 or I05
+      responses:
+        "200":
+          description: Lot explanation
+          schema:
+            type: object
+            properties:
+              lot_id: { type: string }
+              summary: { type: string }
+              source: { type: string, enum: [azure-openai, template] }
+
+  /drift:
+    get:
+      operationId: GetDrift
+      summary: Get process drift
+      description: >-
+        Lots whose median moved away from the typical lot median, largest shift
+        first. Use to answer which lot drifted, or whether E_off, R_th(j-c) or
+        R_DS(on) has shifted. shift_sd is measured in units of normal
+        within-lot spread; drift is true when the absolute shift is 1 or more.
+      parameters:
+        - name: parameter
+          in: query
+          type: string
+          required: false
+          enum: [v_th_v, r_ds_on_mohm, v_ce_sat_v, leakage_ua, e_on_mj, e_off_mj, r_th_jc_kw]
+          description: Test parameter
+        - name: product
+          in: query
+          type: string
+          required: false
+          enum: [SIC-HB-1200, IGBT-HB-1200]
+        - name: only_drifted
+          in: query
+          type: boolean
+          required: false
+          default: true
+      responses:
+        "200":
+          description: Drift results
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/DriftItem"
+
+  /quarantine:
+    get:
+      operationId: ListQuarantine
+      summary: List quarantined rows
+      description: Rows rejected by data cleansing, with the reason for each.
+      parameters:
+        - name: lot_id
+          in: query
+          type: string
+          required: false
+      responses:
+        "200":
+          description: Quarantined rows
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/QuarantineRow"
+
+  /runs:
+    get:
+      operationId: ListRuns
+      summary: List validation runs
+      description: Monitoring of recent runs with duration, row counts and status.
+      parameters:
+        - name: limit
+          in: query
+          type: integer
+          required: false
+          default: 50
+      responses:
+        "200":
+          description: Runs
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/RunLog"
+
+  /parameters:
+    get:
+      operationId: GetParameters
+      summary: Explain test parameters
+      description: Meaning, unit and spec limits of every test parameter.
+      responses:
+        "200":
+          description: Parameters
+          schema:
+            type: array
+            items:
+              type: object
+              properties:
+                parameter: { type: string }
+                unit: { type: string }
+                meaning: { type: string }
+
+definitions:
+  LotSummary:
+    type: object
+    properties:
+      lot_id: { type: string, description: "Production lot, e.g. S07" }
+      product: { type: string }
+      n: { type: integer, description: Tested modules after cleansing }
+      passed: { type: integer }
+      failed: { type: integer }
+      yield_pct: { type: number, description: "Share of modules in spec, %" }
+      worst_parameter: { type: string }
+      worst_cpk: { type: number, description: "Lowest Cpk (target 1.33)" }
+      drifted_parameters: { type: string }
+      first_test: { type: string }
+      last_test: { type: string }
+      status: { type: string, enum: [OK, WARNING, ALERT] }
+  LotDetail:
+    allOf:
+      - $ref: "#/definitions/LotSummary"
+      - type: object
+        properties:
+          parameters:
+            type: array
+            items:
+              type: object
+              properties:
+                parameter: { type: string }
+                unit: { type: string }
+                mean: { type: number }
+                median: { type: number }
+                cpk: { type: number }
+                out_of_spec: { type: integer }
+          failed_parts:
+            type: array
+            items:
+              type: object
+              properties:
+                serial_no: { type: string }
+                tested_at: { type: string }
+                fail_reasons: { type: string }
+  DriftItem:
+    type: object
+    properties:
+      product: { type: string }
+      lot_id: { type: string }
+      parameter: { type: string }
+      unit: { type: string }
+      lot_median: { type: number }
+      typical_median: { type: number }
+      shift_sd: { type: number }
+      n: { type: integer }
+      drift: { type: boolean }
+  QuarantineRow:
+    type: object
+    properties:
+      file_name: { type: string }
+      serial_no: { type: string }
+      lot_id: { type: string }
+      reason: { type: string }
+  RunLog:
+    type: object
+    properties:
+      run_id: { type: string }
+      file_name: { type: string }
+      started_at: { type: string }
+      duration_ms: { type: number }
+      rows_in: { type: integer }
+      rows_clean: { type: integer }
+      rows_quarantined: { type: integer }
+      unit_fixes: { type: integer }
+      lots: { type: string }
+      status: { type: string }
+  ValidationReport:
+    type: object
+    properties:
+      run_id: { type: string }
+      file_name: { type: string }
+      status: { type: string, enum: [OK, WARNING, ALERT, FAILED] }
+      duration_ms: { type: number }
+      rows_in: { type: integer }
+      rows_clean: { type: integer }
+      rows_quarantined: { type: integer }
+      duplicates_removed: { type: integer }
+      retests_superseded: { type: integer }
+      unit_fixes: { type: integer }
+      lots:
+        type: array
+        items:
+          $ref: "#/definitions/LotSummary"
+      alerts:
+        type: array
+        items: { type: string }
+      alert_text: { type: string }
+      error: { type: string }

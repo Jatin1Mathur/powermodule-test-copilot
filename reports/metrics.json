@@ -1,0 +1,32 @@
+{
+  "lots": 16,
+  "rows_in": 992,
+  "rows_clean": 896,
+  "rows_quarantined": 64,
+  "data_errors_injected": 144,
+  "data_errors_found": 144,
+  "data_error_recall": 1.0,
+  "per_kind": {
+    "defect": "6/6",
+    "duplicate": "16/16",
+    "missing_serial": "16/16",
+    "missing_value": "16/16",
+    "non_numeric": "16/16",
+    "product_alias": "32/32",
+    "retest": "16/16",
+    "temp_out_of_range": "16/16",
+    "unit_ohm": "8/8",
+    "unit_uj": "8/8"
+  },
+  "defects_injected": 6,
+  "defects_caught": 6,
+  "false_part_fails": 0,
+  "drift_true_positive": 2,
+  "drift_false_positive": 0,
+  "drift_missed": 0,
+  "drift_precision": 1.0,
+  "drift_recall": 1.0,
+  "run_success_rate": 1.0,
+  "latency_ms_p50": 95.0,
+  "latency_ms_p95": 157.8
+}

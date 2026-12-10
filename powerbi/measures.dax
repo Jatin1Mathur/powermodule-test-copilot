@@ -1,0 +1,37 @@
+// Power BI measures for the CSV exports in reports/ (table names = file names)
+
+// ---- Solution health (runs.csv) ----------------------------------------
+Files Processed = COUNTROWS ( runs )
+
+Run Success Rate =
+DIVIDE (
+    COUNTROWS ( FILTER ( runs, runs[status] <> "FAILED" ) ),
+    COUNTROWS ( runs )
+)
+
+Median Run Duration (ms) = MEDIAN ( runs[duration_ms] )
+
+P95 Run Duration (ms) = PERCENTILE.INC ( runs[duration_ms], 0.95 )
+
+Quarantine Rate =
+DIVIDE ( SUM ( runs[rows_quarantined] ), SUM ( runs[rows_in] ) )
+
+Unit Fixes = SUM ( runs[unit_fixes] )
+
+// ---- Lot quality (lots.csv) ---------------------------------------------
+Modules Tested = SUM ( lots[n] )
+
+Overall Yield % =
+DIVIDE ( SUM ( lots[passed] ), SUM ( lots[n] ) ) * 100
+
+Lots in Alert = COUNTROWS ( FILTER ( lots, lots[status] = "ALERT" ) )
+
+Lowest Cpk = MIN ( lots[worst_cpk] )
+
+Cpk Target = 1.33
+
+// ---- Drift (drift.csv) ---------------------------------------------------
+Drifted Lots =
+CALCULATE ( DISTINCTCOUNT ( drift[lot_id] ), drift[drift] = 1 )
+
+Max Shift (sd) = MAXX ( drift, ABS ( drift[shift_sd] ) )
